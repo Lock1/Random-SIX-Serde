@@ -1,4 +1,4 @@
-use std::{fs::File, io::Read, sync::LazyLock};
+use std::{fs::{File, read_dir, remove_file}, io::{Read, Write}, sync::LazyLock};
 
 use rusqlite::Connection;
 use scraper::{ElementRef, Html, Selector};
@@ -56,7 +56,7 @@ impl SIXMataKuliahTableRow {
         );
     ";
 
-    pub fn create_table(connection: Connection) {
+    pub fn create_table(connection: &mut Connection) {
         let _ = connection.prepare(SIXMataKuliahTableRow::SQLITE_DDL)
             .unwrap()
             .execute(());
@@ -120,7 +120,7 @@ fn perform_file_io_and_parse_html(filename: &str) -> SIXMataKuliahTableRow {
                 .map(|header| header.inner_html() == header_name)
                 .unwrap_or(false)
             ).and_then(|e| e.select(&TABLE_DATA_SELECTOR).next())
-            .unwrap_or_else(|| panic!("{header_name} value exist"))
+            .unwrap_or_else(|| panic!("{header_name} header value should exist"))
             .inner_html()
         }
 
@@ -140,7 +140,7 @@ fn perform_file_io_and_parse_html(filename: &str) -> SIXMataKuliahTableRow {
 }
 
 
-fn perform_insert_mata_kuliah_row(connection: Connection, row: SIXMataKuliahTableRow) {
+fn perform_insert_mata_kuliah_row(connection: &mut Connection, row: SIXMataKuliahTableRow) -> Result<usize,rusqlite::Error>  {
     let mut statement = connection.prepare("
         INSERT INTO SIX_MATA_KULIAH (
             ID,
@@ -164,7 +164,7 @@ fn perform_insert_mata_kuliah_row(connection: Connection, row: SIXMataKuliahTabl
         )
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18);
     ").expect("Hardcoded prepared SQL should never fail");
-    let insert_code = statement.execute([
+    statement.execute([
         row.id,
         row.penyelenggara,
         row.nama.id,
@@ -183,20 +183,34 @@ fn perform_insert_mata_kuliah_row(connection: Connection, row: SIXMataKuliahTabl
         row.panduan_penilaian.en,
         row.catatan_tambahan.id,
         row.catatan_tambahan.en,
-    ]);
-    println!("what: {:?}", insert_code);
+    ])
 }
 
+fn perform_database_connection() -> Connection {
+    let _              = remove_file("dump.db");
+    let mut connection = rusqlite::Connection::open("dump.db")
+        .expect("Local SQLite should never fail");
+    SIXMataKuliahTableRow::create_table(&mut connection);
+    connection
+}
 
 fn main() {
-    let connection = rusqlite::Connection::open("dump.db")
-        .unwrap();
-
-    let row = perform_file_io_and_parse_html("source/matkul/42083.html");
-    println!("{:?}", row);
-    perform_insert_mata_kuliah_row(connection, row);
-
-    // read_dir("source/matkul").unwrap()
-    //     .for_each(|file| println!("file: {}", file.unwrap().path().to_str().unwrap()));
+    let mut connection = perform_database_connection();
+    let mut log_output = File::open("log.txt")
+        .unwrap_or_else(|_| File::create_new("log.txt").expect("File creation should never fail"));
+    let mut perform_log = |arg: &[u8]| {
+        let _ = log_output.write(arg);
+    };
+    read_dir("source/matkul")
+        .expect("Hardcoded path should never fail")
+        .map(|path| {
+            let path = path.expect("No error in static path")
+                .path();
+            perform_file_io_and_parse_html(path.to_str().expect("Expected hardcoded path does not contain bad values"))
+        }).for_each(|row| {
+            perform_log(format!("KodeMatKul: {:?}\n", row.id).as_bytes());
+            let insert_code = perform_insert_mata_kuliah_row(&mut connection, row);
+            perform_log(format!("InsertCode: {:?}\n\n", insert_code).as_bytes());
+        });
 }
 
