@@ -78,6 +78,10 @@ fn perform_file_io_and_parse_html(filename: &str) -> SIXMataKuliahTableRow {
 
     fn parse_mata_kuliah<'a>(table_row_element: &mut impl Iterator<Item=ElementRef<'a>>) -> SIXMataKuliahTableRow {
         let c1_kode_mata_kuliah    = extract_1_column_table("Kode Mata Kuliah", table_row_element.next());
+        let c1_kode_mata_kuliah    = c1_kode_mata_kuliah.split_whitespace()
+            .next()
+            .expect("Kode mata kuliah non-empty")
+            .to_string();
         let c2_penyelenggara       = extract_1_column_table("Penyelenggara", table_row_element.next());
         let _                      = table_row_element.next(); // Indonesia - Inggris header
         let c3_nama                = extract_2_column_table("Nama Mata Kuliah", table_row_element.next());
@@ -136,6 +140,53 @@ fn perform_file_io_and_parse_html(filename: &str) -> SIXMataKuliahTableRow {
 }
 
 
+fn perform_insert_mata_kuliah_row(connection: Connection, row: SIXMataKuliahTableRow) {
+    let mut statement = connection.prepare("
+        INSERT INTO SIX_MATA_KULIAH (
+            ID,
+            PENYELENGGARA,
+            NAMA,
+            NAMA_EN,
+            SILABUS_SHORT,
+            SILABUS_SHORT_EN,
+            SILABUS_LONG,
+            SILABUS_LONG_EN,
+            LUARAN,
+            LUARAN_EN,
+            MATA_KULIAH_TERKAIT,
+            KEGIATAN_PENUNJANG,
+            KEGIATAN_PENUNJANG_EN,
+            PUSTAKA,
+            PANDUAN_PENILAIAN,
+            PANDUAN_PENILAIAN_EN,
+            CATATAN_TAMBAHAN,
+            CATATAN_TAMBAHAN_EN   
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18);
+    ").expect("Hardcoded prepared SQL should never fail");
+    let insert_code = statement.execute([
+        row.id,
+        row.penyelenggara,
+        row.nama.id,
+        row.nama.en,
+        row.silabus_short.id,
+        row.silabus_short.en,
+        row.silabus_long.id,
+        row.silabus_long.en,
+        row.luaran.id,
+        row.luaran.en,
+        row.mata_kuliah_terkait,
+        row.kegiatan_penunjang.id,
+        row.kegiatan_penunjang.en,
+        row.pustaka,
+        row.panduan_penilaian.id,
+        row.panduan_penilaian.en,
+        row.catatan_tambahan.id,
+        row.catatan_tambahan.en,
+    ]);
+    println!("what: {:?}", insert_code);
+}
+
 
 fn main() {
     let connection = rusqlite::Connection::open("dump.db")
@@ -143,15 +194,9 @@ fn main() {
 
     let row = perform_file_io_and_parse_html("source/matkul/42083.html");
     println!("{:?}", row);
+    perform_insert_mata_kuliah_row(connection, row);
 
     // read_dir("source/matkul").unwrap()
     //     .for_each(|file| println!("file: {}", file.unwrap().path().to_str().unwrap()));
-    // let f = [0; 32];
-
-    // let mut file = File::open("source/matkul/28041.html").unwrap();
-    // let mut buf: String = String::new();
-    // let _ = file.read_to_string(&mut buf);
-    // let document = Html::parse_document(&buf);
-    // println!("try: {:?}", document);
 }
 
